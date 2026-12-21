@@ -18,7 +18,7 @@ MDP_MIN = 6
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-BLEU_MH2O = "#0B5CAD"   # bleu MH2O (à ajuster si besoin)
+BLEU_MH2O = "#0000FF"   # bleu MH2O
 MARINE = "#06264A"
 
 
@@ -39,31 +39,31 @@ def _style_page_garde():
 <style>
 [data-testid="stHeader"], [data-testid="stSidebar"], footer {{ display: none; }}
 .stApp {{
-  background: linear-gradient(100deg, rgba(6,38,74,.80) 0%, rgba(11,92,173,.35) 55%, rgba(6,38,74,.55) 100%),
+  background: linear-gradient(100deg, rgba(0,8,70,.86) 0%, rgba(0,20,140,.55) 55%, rgba(0,8,70,.60) 100%),
               {_fond_css()} center / cover no-repeat fixed;
 }}
 .block-container {{ max-width: 1150px; padding-top: 9vh; }}
 .pg-titre {{ color: #fff; font-size: 4rem; font-weight: 800; line-height: 1.05; margin: 0 0 1rem; }}
-.pg-titre span {{ color: #7fc1ff; }}
+.pg-titre span {{ color: #8fb0ff; }}
 .pg-texte {{ color: #e3efff; font-size: 1.05rem; max-width: 30rem; line-height: 1.5; }}
 .pg-logo {{ color: #fff; font-weight: 700; letter-spacing: .25em; font-size: .95rem; margin-bottom: 2.2rem; }}
 .pg-logo b {{ background: {BLEU_MH2O}; padding: .25rem .6rem; border-radius: 6px; letter-spacing: .15em; }}
 /* carte de connexion (colonne de droite) */
 [data-testid="stColumn"]:last-child > div {{
-  background: rgba(6,38,74,.74); backdrop-filter: blur(6px);
+  background: rgba(0,8,70,.78); backdrop-filter: blur(6px);
   border: 1px solid rgba(255,255,255,.18); border-radius: 16px; padding: 1.6rem 1.6rem .8rem;
 }}
 [data-testid="stColumn"]:last-child label p, [data-testid="stColumn"]:last-child [data-testid="stTab"], [data-testid="stColumn"]:last-child [data-testid="stTab"] * {{ color: #fff !important; }}
 [data-testid="stColumn"]:last-child [data-testid="stTab"][aria-selected="false"] {{ opacity: .7; }}
 [data-testid="stColumn"]:last-child [data-testid="stTab"][aria-selected="true"] {{ font-weight: 700; }}
-[data-testid="stColumn"]:last-child .react-aria-SelectionIndicator, [data-testid="stColumn"]:last-child [data-baseweb="tab-highlight"] {{ background: #7fc1ff !important; }}
+[data-testid="stColumn"]:last-child .react-aria-SelectionIndicator, [data-testid="stColumn"]:last-child [data-baseweb="tab-highlight"] {{ background: #8fb0ff !important; }}
 [data-testid="stColumn"]:last-child [data-baseweb="input"] {{ background: #fff; border-radius: 6px; }}
 [data-testid="stColumn"]:last-child input {{ color: #12263f !important; background: #fff !important; }}
 [data-testid="stColumn"]:last-child [data-testid="stForm"] {{ border: none; padding: 0; }}
 [data-testid="stColumn"]:last-child [data-testid="stFormSubmitButton"] button {{
   background: {BLEU_MH2O}; color: #fff; border: none; border-radius: 6px; padding: .5rem 1.6rem; font-weight: 600;
 }}
-[data-testid="stColumn"]:last-child [data-testid="stFormSubmitButton"] button:hover {{ background: #0d70cf; color: #fff; }}
+[data-testid="stColumn"]:last-child [data-testid="stFormSubmitButton"] button:hover {{ background: #2a2aff; color: #fff; }}
 @media (max-width: 800px) {{ .pg-titre {{ font-size: 2.6rem; }} }}
 </style>
 """,
