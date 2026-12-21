@@ -12,7 +12,7 @@ import re
 
 import streamlit as st
 
-MDP_MIN = 10
+MDP_MIN = 6
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
