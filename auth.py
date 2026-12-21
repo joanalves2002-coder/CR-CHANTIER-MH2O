@@ -8,12 +8,67 @@ ALLOWED_EMAIL_DOMAINS = ["mh2o-group.com"]   # seules ces adresses peuvent crée
 
 Supabase stocke les mots de passe de façon chiffrée et envoie le mail de confirmation.
 """
+import base64
 import re
+from pathlib import Path
 
 import streamlit as st
 
 MDP_MIN = 6
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+BLEU_MH2O = "#0B5CAD"   # bleu MH2O (à ajuster si besoin)
+MARINE = "#06264A"
+
+
+def _fond_css() -> str:
+    """Photo `assets/fond.jpg` si elle existe, sinon l'illustration de chantier."""
+    dossier = Path(__file__).parent / "assets"
+    for nom, mime in (("fond.jpg", "image/jpeg"), ("fond.png", "image/png"), ("fond_chantier.svg", "image/svg+xml")):
+        f = dossier / nom
+        if f.exists():
+            b64 = base64.b64encode(f.read_bytes()).decode()
+            return f"url(data:{mime};base64,{b64})"
+    return "none"
+
+
+def _style_page_garde():
+    st.markdown(
+        f"""
+<style>
+[data-testid="stHeader"], [data-testid="stSidebar"], footer {{ display: none; }}
+.stApp {{
+  background: linear-gradient(100deg, rgba(6,38,74,.80) 0%, rgba(11,92,173,.35) 55%, rgba(6,38,74,.55) 100%),
+              {_fond_css()} center / cover no-repeat fixed;
+}}
+.block-container {{ max-width: 1150px; padding-top: 9vh; }}
+.pg-titre {{ color: #fff; font-size: 4rem; font-weight: 800; line-height: 1.05; margin: 0 0 1rem; }}
+.pg-titre span {{ color: #7fc1ff; }}
+.pg-texte {{ color: #e3efff; font-size: 1.05rem; max-width: 30rem; line-height: 1.5; }}
+.pg-logo {{ color: #fff; font-weight: 700; letter-spacing: .25em; font-size: .95rem; margin-bottom: 2.2rem; }}
+.pg-logo b {{ background: {BLEU_MH2O}; padding: .25rem .6rem; border-radius: 6px; letter-spacing: .15em; }}
+/* carte de connexion (colonne de droite) */
+[data-testid="stColumn"]:last-child > div {{
+  background: rgba(6,38,74,.74); backdrop-filter: blur(6px);
+  border: 1px solid rgba(255,255,255,.18); border-radius: 16px; padding: 1.6rem 1.6rem .8rem;
+}}
+[data-testid="stColumn"]:last-child label p, [data-testid="stColumn"]:last-child [data-testid="stTab"], [data-testid="stColumn"]:last-child [data-testid="stTab"] * {{ color: #fff !important; }}
+[data-testid="stColumn"]:last-child [data-testid="stTab"][aria-selected="false"] {{ opacity: .7; }}
+[data-testid="stColumn"]:last-child [data-testid="stTab"][aria-selected="true"] {{ font-weight: 700; }}
+[data-testid="stColumn"]:last-child .react-aria-SelectionIndicator, [data-testid="stColumn"]:last-child [data-baseweb="tab-highlight"] {{ background: #7fc1ff !important; }}
+[data-testid="stColumn"]:last-child [data-baseweb="input"] {{ background: #fff; border-radius: 6px; }}
+[data-testid="stColumn"]:last-child input {{ color: #12263f !important; background: #fff !important; }}
+[data-testid="stColumn"]:last-child [data-testid="stForm"] {{ border: none; padding: 0; }}
+[data-testid="stColumn"]:last-child [data-testid="stFormSubmitButton"] button {{
+  background: {BLEU_MH2O}; color: #fff; border: none; border-radius: 6px; padding: .5rem 1.6rem; font-weight: 600;
+}}
+[data-testid="stColumn"]:last-child [data-testid="stFormSubmitButton"] button:hover {{ background: #0d70cf; color: #fff; }}
+@media (max-width: 800px) {{ .pg-titre {{ font-size: 2.6rem; }} }}
+</style>
+""",
+        unsafe_allow_html=True,
+    )
 
 
 def _secret(nom, defaut=None):
@@ -88,7 +143,23 @@ def exiger_connexion() -> str:
                 st.rerun()
         return st.session_state["utilisateur"]
 
-    st.markdown("## 🏗️ Assistant CR MH2O")
+    _style_page_garde()
+    gauche, droite = st.columns([1.15, 1], gap="large")
+    with gauche:
+        st.markdown(
+            '<div class="pg-logo"><b>MH2O</b> &nbsp;OPC &amp; MAÎTRISE D\'ŒUVRE</div>'
+            '<div class="pg-titre">Bienvenue<br>sur l\'<span>Assistant CR</span></div>'
+            '<div class="pg-texte">Rédigez vos comptes rendus de chantier plus vite : '
+            'notez vos observations, l\'assistant met en forme le CR. '
+            'Connectez-vous avec votre adresse professionnelle MH2O.</div>',
+            unsafe_allow_html=True,
+        )
+    with droite:
+        _formulaires()
+    st.stop()
+
+
+def _formulaires():
     onglet_co, onglet_new = st.tabs(["Connexion", "Créer un compte"])
     with onglet_co:
         with st.form("connexion"):
@@ -103,4 +174,3 @@ def exiger_connexion() -> str:
             mdp2 = st.text_input("Confirme le mot de passe", type="password")
             if st.form_submit_button("Créer mon compte"):
                 _inscription(email.strip().lower(), mdp, mdp2)
-    st.stop()
