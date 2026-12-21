@@ -9,6 +9,7 @@ from docx.text.paragraph import Paragraph
 from docx.table import _Cell, _Row
 from copy import deepcopy
 import io
+import hashlib
 import os
 from datetime import date, timedelta
 
@@ -305,6 +306,100 @@ def intervenants_du_chantier(doc):
     return [{"lot": lot, "entreprise": ent} for lot, ent in lots.items()]
 
 
+STATUTS_PRESENCE = ["Présent", "Excusé", "Absent"]
+
+
+def _nombre(texte):
+    return int(re.sub(r"\D", "", texte or "") or 0)
+
+
+def personnes_presence(doc):
+    """Personnes des tableaux de présence (colonnes D P E A N en bout de ligne).
+    Chaque personne : lot / entreprise, nom, statut de la dernière réunion, nombre d'absences."""
+    personnes = []
+    for i, table in enumerate(doc.tables):
+        entetes = [" ".join(_Cell(tc, table).text.split()).upper() for tc in table.rows[0]._tr.tc_lst]
+        if not entetes or "DESIGNATION" not in entetes[0] or entetes[-5:] != ["D", "P", "E", "A", "N"]:
+            continue
+        lot = entreprise = ""
+        for j in range(1, len(table.rows)):
+            tcs = table.rows[j]._tr.tc_lst
+            if len(tcs) < 6:
+                continue
+            cellules = [_Cell(tc, table) for tc in tcs]
+            n_par = [p.text.strip() for p in cellules[-1].paragraphs]
+            if not any(re.fullmatch(r"\d{1,2}", x) for x in n_par):
+                # ligne de lot / entreprise / adresse
+                if cellules[0].text.strip():
+                    lot = " ".join(cellules[0].text.split())
+                    entreprise = " ".join(cellules[1].text.split())
+                elif not entreprise:
+                    entreprise = " ".join(cellules[1].text.split())
+                continue
+            noms = [p.text.strip() for p in cellules[1].paragraphs if p.text.strip()]
+            idx = [m for m, x in enumerate(n_par) if re.fullmatch(r"\d{1,2}", x)]  # une personne par compteur N
+            for k, pi in enumerate(idx):
+                def marque(cell):
+                    ps = cell.paragraphs
+                    return pi < len(ps) and "X" in ps[pi].text.upper()
+                statut = "Présent" if marque(cellules[-4]) else "Excusé" if marque(cellules[-3]) else "Absent"
+                personnes.append({
+                    "table": i, "ligne": j, "k": k, "para": pi,
+                    "lot": lot, "entreprise": entreprise,
+                    "nom": noms[k] if k < len(noms) else "(contact sans nom)",
+                    "statut": statut,
+                    "absences": _nombre(n_par[pi]),
+                })
+    return personnes
+
+
+def _poser(para, texte, couleur=BLEU):
+    """Remplace le contenu d'un paragraphe en gardant la police (ou le vide si texte vaut "")."""
+    modele = next((r for r in para.runs if r._r.rPr is not None), None)
+    rpr = modele._r.rPr if modele is not None else (
+        para._p.pPr.find(qn("w:rPr")) if para._p.pPr is not None else None)
+    rpr = deepcopy(rpr) if rpr is not None else None
+    for enfant in list(para._p):
+        if enfant.tag != qn("w:pPr"):
+            para._p.remove(enfant)
+    if texte:
+        run = para.add_run(texte)
+        if rpr is not None:
+            run._r.insert(0, deepcopy(rpr))
+        run.font.color.rgb = couleur
+    elif rpr is not None:
+        # on garde la mise en forme sur la marque de paragraphe pour le prochain CR
+        ppr = para._p.get_or_add_pPr()
+        if ppr.find(qn("w:rPr")) is None:
+            marque = deepcopy(rpr)
+            for c in marque.findall(qn("w:color")):
+                marque.remove(c)
+            ppr.append(marque)
+
+
+def appliquer_presence(doc, personnes, statuts):
+    """Écrit un X en bleu dans P, E ou A selon le statut ; une absence ajoute 1 au N."""
+    nb = 0
+    for pers, statut in zip(personnes, statuts):
+        tcs = doc.tables[pers["table"]].rows[pers["ligne"]]._tr.tc_lst
+        cell = {"P": _Cell(tcs[-4], doc.tables[pers["table"]]), "E": _Cell(tcs[-3], doc.tables[pers["table"]]),
+                "A": _Cell(tcs[-2], doc.tables[pers["table"]]), "N": _Cell(tcs[-1], doc.tables[pers["table"]])}
+        k = pers["para"]
+        for c in cell.values():  # cellule avec moins de paragraphes que de personnes : on en ajoute
+            while len(c.paragraphs) <= k:
+                dernier = c.paragraphs[-1]._p
+                copie = deepcopy(dernier)
+                dernier.addnext(copie)
+        choix = {"Présent": "P", "Excusé": "E", "Absent": "A"}.get(statut, "A")
+        for lettre in ("P", "E", "A"):
+            _poser(cell[lettre].paragraphs[k], "X" if lettre == choix else "")
+        if choix == "A":
+            _poser(cell["N"].paragraphs[k], f"{pers['absences'] + 1:02d}")
+        nb += 1
+    return nb
+
+
+
 def repasser_en_noir(doc):
     """Les ajouts bleus du CR précédent deviennent de l'historique (noir)."""
     nb = 0
@@ -487,15 +582,40 @@ if doc_bytes:
             width="stretch",
         )
 
+    # ── Présence ──────────────────────────────────────────────────────────────
+    etape(3, "Présence à la réunion")
+    personnes = personnes_presence(doc)
+    if personnes:
+        st.caption("Qui était là ? Les statuts de la dernière réunion sont repris. "
+                   "Une absence ajoute 1 au compteur N du tableau de présence.")
+        _cle = hashlib.md5(doc_bytes).hexdigest()[:8]
+        presence_editee = st.data_editor(
+            [{"Entreprise": p["entreprise"] or p["lot"], "Nom": p["nom"], "Statut": p["statut"], "Absences": p["absences"]}
+             for p in personnes],
+            key=f"presence_{CID}_{_cle}", hide_index=True, width="stretch",
+            disabled=["Entreprise", "Nom", "Absences"],
+            column_config={
+                "Entreprise": st.column_config.TextColumn("Entreprise", width="large"),
+                "Nom": st.column_config.TextColumn("Nom", width="medium"),
+                "Statut": st.column_config.SelectboxColumn("Statut", options=STATUTS_PRESENCE, required=True, width="small"),
+                "Absences": st.column_config.NumberColumn("Absences (N)", width="small"),
+            },
+        )
+        _n = [r["Statut"] for r in presence_editee]
+        st.caption(f"{_n.count('Présent')} présents · {_n.count('Excusé')} excusés · {_n.count('Absent')} absents")
+    else:
+        presence_editee = []
+        st.info("Aucun tableau de présence trouvé dans ce CR : rien à remplir.")
+
     # ── Section ───────────────────────────────────────────────────────────────
-    etape(3, "Sections du CR")
+    etape(4, "Sections du CR")
     if sections:
         st.caption("L'IA range chaque point dans la bonne section : " + " · ".join(sections))
     else:
         st.warning("⚠️ Aucune section détectée.")
 
     # ── Notes ─────────────────────────────────────────────────────────────────
-    etape(4, "Notes brutes")
+    etape(5, "Notes brutes")
     notes = st.text_area(
         "Tes notes de réunion (toutes sections confondues) :",
         height=250,
@@ -654,7 +774,7 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
 
     # ── Résultat & export ─────────────────────────────────────────────────────
     if "points" in st.session_state:
-        etape(5, "Points générés")
+        etape(6, "Points générés")
         st.caption("Vérifie et corrige chaque point. Tu peux modifier le texte, changer la section, ou supprimer un point.")
 
         # Initialiser la liste éditable en session si besoin
@@ -727,7 +847,7 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
                 },
             )
 
-        etape(6, "Générer le Word")
+        etape(7, "Générer le Word")
         if st.button("Créer le nouveau CR Word", type="primary", width="stretch"):
             with st.spinner("Insertion dans le document..."):
                 try:
@@ -745,6 +865,8 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
                     if repasser_noir:
                         nb_noir = repasser_en_noir(doc2)
                         st.info(f"🖤 {nb_noir} passages bleus du CR précédent repassés en noir")
+
+                    nb_pres = appliquer_presence(doc2, personnes, [r["Statut"] for r in presence_editee]) if presence_editee else 0
 
                     # Points ouverts : retards recalculés, puis mises à jour validées (prioritaires)
                     ouverts_par_id = {p["id"]: p for p in st.session_state.get("ouverts", [])}
@@ -841,7 +963,7 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
                         sauv = f"⚠️ Non enregistré dans le chantier ({str(e)[:150]}). Télécharge-le quand même."
                     st.session_state["cr_genere"] = {
                         "nom": nom, "octets": octets, "sauv": sauv,
-                        "resume": f"{nb_ajouts} nouveaux points, {nb_maj} points mis à jour, {nb_retards} retards recalculés.",
+                        "resume": f"{nb_pres} personnes pointées, {nb_ajouts} nouveaux points, {nb_maj} points mis à jour, {nb_retards} retards recalculés.",
                     }
 
                 except Exception as e:
