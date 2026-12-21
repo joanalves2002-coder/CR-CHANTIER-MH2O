@@ -361,10 +361,18 @@ def points_ouverts(doc, sections):
     return ouverts
 
 
+def libelle_retard(point, n):
+    """Texte à écrire dans FAIT LE : « RETARD DE 12 JOURS » si la case disait RETARD, sinon « RAPPEL 12 JOURS DE RETARD »."""
+    jours = f"{n} JOUR" + ("S" if n > 1 else "")
+    if point["fait_le"].upper().startswith("RETARD"):
+        return f"RETARD DE {jours}"
+    return f"RAPPEL {jours} DE RETARD"
+
+
 def retard_jours(point, jour):
     """Jours de retard à la date du CR si l'échéance est dépassée et le point sans suite (vide ou RAPPEL)."""
     fait = point["fait_le"].upper()
-    if fait and not fait.startswith("RAPPEL"):
+    if fait and not fait.startswith(("RAPPEL", "RETARD")):
         return None
     debut = lire_date(point["pour_le"])
     if debut is None and point["pour_le"].upper() == "SANS DELAI" and "JOURS" in fait:
@@ -468,7 +476,7 @@ if doc_bytes:
     )
     retards = [(p, n) for p in ouverts if (n := retard_jours(p, date_cr))]
     maj_retards = st.checkbox(
-        f"⏰ Mettre à jour les {len(retards)} échéances dépassées (FAIT LE → « RAPPEL n JOURS DE RETARD » en rouge)",
+        f"⏰ Mettre à jour les {len(retards)} échéances dépassées (FAIT LE → « RETARD DE n JOURS » ou « RAPPEL n JOURS DE RETARD » en rouge)",
         value=True,
     )
     with st.expander(f"Voir les {len(ouverts)} points ouverts du CR précédent, dont {len(retards)} en retard"):
@@ -744,7 +752,7 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
                     if maj_retards:
                         for p in ouverts_par_id.values():
                             if n := retard_jours(p, dt):
-                                maj_cellule(doc2, p["id"], "fait_le", f"RAPPEL {n} JOURS DE RETARD", couleur=ROUGE)
+                                maj_cellule(doc2, p["id"], "fait_le", libelle_retard(p, n), couleur=ROUGE)
                                 nb_retards += 1
                     nb_maj = 0
                     for m in maj_editees:
