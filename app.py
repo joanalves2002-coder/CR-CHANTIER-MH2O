@@ -24,54 +24,93 @@ from auth import exiger_connexion
 exiger_connexion()
 
 # ── Style ─────────────────────────────────────────────────────────────────────
-st.markdown("""
+import html
+import chantiers
+
+BLEU_MH2O = "#0000FF"
+st.markdown(f"""
 <style>
-    .main { background-color: #f4f7fb; }
-    .stApp { font-family: 'DM Sans', sans-serif; }
-    .header-box {
-        background: #0d1f3c;
-        color: white;
-        padding: 24px 32px;
-        border-radius: 12px;
-        margin-bottom: 24px;
-    }
-    .header-box h1 { color: white; margin: 0; font-size: 28px; }
-    .header-box p { color: rgba(255,255,255,0.7); margin: 8px 0 0; }
-    .accent { color: #e8a020; }
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+html, body, .stApp, [data-testid="stSidebar"] {{ font-family: 'Inter', sans-serif; }}
+.stApp {{ background: #f3f5fa; }}
+#MainMenu, footer {{ visibility: hidden; }}
+[data-testid="stHeader"] {{ background: transparent; }}
+.block-container {{ max-width: 1080px; padding-top: 2.2rem; padding-bottom: 5rem; }}
+
+/* barre latérale */
+[data-testid="stSidebar"] {{ background: #081231; }}
+[data-testid="stSidebar"] * {{ color: #e6ecfb; }}
+[data-testid="stSidebar"] .marque {{ font-weight: 800; font-size: 1.35rem; color: #fff; padding: .4rem 0 1.2rem; letter-spacing: -.01em; }}
+[data-testid="stSidebar"] .titre-side {{ font-size: .7rem; letter-spacing: .14em; color: #7f93c4; margin: .4rem 0 .5rem; font-weight: 600; }}
+[data-testid="stSidebar"] .espace {{ height: 1.5rem; }}
+[data-testid="stSidebar"] .stButton button {{
+  background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); border-radius: 10px;
+  justify-content: flex-start; text-align: left; font-weight: 500; padding: .55rem .8rem; }}
+[data-testid="stSidebar"] .stButton button:hover {{ background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.3); }}
+[data-testid="stSidebar"] .stButton button[kind="primary"] {{ background: {BLEU_MH2O}; border-color: {BLEU_MH2O}; font-weight: 700; }}
+[data-testid="stSidebar"] .mail {{ color: #7f93c4; font-size: .82rem; margin: 0 0 .6rem; word-break: break-all; }}
+
+/* en-tête */
+.entete {{ background: linear-gradient(120deg, #081231 0%, #0a2a8f 60%, {BLEU_MH2O} 140%);
+  color: #fff; padding: 1.7rem 2rem; border-radius: 18px; margin-bottom: 1.6rem;
+  box-shadow: 0 10px 30px rgba(8,18,49,.18); }}
+.entete .sur {{ font-size: .7rem; letter-spacing: .16em; color: #9db4f5; font-weight: 600; }}
+.entete h1 {{ color: #fff; margin: .2rem 0 .3rem; font-size: 1.9rem; font-weight: 800; letter-spacing: -.02em; padding: 0; }}
+.entete p {{ color: #c8d6fa; margin: 0; font-size: .95rem; }}
+.pastille {{ display: inline-block; background: #e8edff; color: #0a2a8f; border-radius: 999px; padding: .18rem .7rem; font-size: .78rem; font-weight: 600; margin-bottom: .6rem; }}
+.pastille.vide {{ background: #eef0f5; color: #6b7690; }}
+.entete .pastille {{ background: rgba(255,255,255,.16); color: #fff; margin: .8rem .4rem 0 0; }}
+
+/* étapes */
+.etape {{ display: flex; align-items: center; gap: .8rem; margin: 2.2rem 0 .9rem; }}
+.etape .num {{ width: 2rem; height: 2rem; border-radius: 50%; background: {BLEU_MH2O}; color: #fff; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; font-size: .95rem; flex: none; }}
+.etape h3 {{ margin: 0; padding: 0; font-size: 1.25rem; font-weight: 700; color: #0b1530; letter-spacing: -.01em; }}
+
+/* cartes et champs */
+[data-testid="stVerticalBlockBorderWrapper"] {{ background: #fff; border-radius: 14px; border-color: #e3e8f3; box-shadow: 0 2px 10px rgba(8,18,49,.04); }}
+[data-testid="stExpander"] {{ background: #fff; border-radius: 12px; border-color: #e3e8f3; }}
+.stTextInput input, .stTextArea textarea, .stDateInput input, [data-baseweb="select"] > div {{ border-radius: 10px; }}
+[data-testid="stFileUploaderDropzone"] {{ background: #fff; border: 2px dashed #b9c6ea; border-radius: 14px; }}
+.stButton button[kind="primary"], .stDownloadButton button, [data-testid="stFormSubmitButton"] button {{
+  background: {BLEU_MH2O}; color: #fff; border: none; border-radius: 10px; font-weight: 600; padding: .6rem 1.2rem; }}
+.stButton button[kind="primary"]:hover, .stDownloadButton button:hover, [data-testid="stFormSubmitButton"] button:hover {{ background: #2a2aff; color: #fff; }}
+.stButton button[kind="secondary"] {{ border-radius: 10px; }}
+.bandeau-cr {{ background: #fff; border: 1px solid #e3e8f3; border-radius: 14px; padding: 1rem 1.3rem; }}
+.bandeau-cr b {{ color: #0b1530; }}
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown("""
-<div class="header-box">
-    <h1>🏗️ Assistant CR <span class="accent">MH2O</span></h1>
-    <p>Reformulation de notes de chantier et insertion automatique dans le Word du CR précédent</p>
-</div>
-""", unsafe_allow_html=True)
+# ── Chantier : choix dans la barre latérale (s'arrête ici tant qu'aucun n'est ouvert) ──
+chantier = chantiers.interface()
+CID = chantier["id"]
 
-with st.sidebar:
-    st.markdown("### ⚙️ Configuration")
-    # Clé lue dans .streamlit/secrets.toml ou la variable d'environnement, sinon saisie manuelle
-    try:
-        cle_defaut = st.secrets.get("ANTHROPIC_API_KEY", "")
-    except Exception:
-        cle_defaut = ""
-    cle_defaut = cle_defaut or os.environ.get("ANTHROPIC_API_KEY", "")
-    if cle_defaut:
-        # Jamais renvoyée au navigateur : un champ pré-rempli pourrait être affiché avec 👁
-        api_key = cle_defaut
-        st.caption("🔑 Clé API chargée depuis les secrets")
-    else:
+_infos = " · ".join(x for x in (chantier.get("client"), chantier.get("adresse")) if x)
+_dernier = chantier.get("dernier")
+_pastille = (f"<span class='pastille'>Dernier CR : n°{_dernier['numero']}</span>"
+             if _dernier and _dernier.get("numero") is not None else "<span class='pastille'>Premier CR</span>")
+st.markdown(
+    f"<div class='entete'><div class='sur'>CHANTIER</div><h1>{html.escape(chantier['nom'])}</h1>"
+    f"<p>{html.escape(_infos) or 'Rédige le prochain compte rendu de ce chantier'}</p>{_pastille}</div>",
+    unsafe_allow_html=True,
+)
+
+
+def etape(n, titre):
+    st.markdown(f"<div class='etape'><div class='num'>{n}</div><h3>{titre}</h3></div>", unsafe_allow_html=True)
+
+
+# Clé lue dans .streamlit/secrets.toml ou la variable d'environnement, sinon saisie manuelle
+try:
+    cle_defaut = st.secrets.get("ANTHROPIC_API_KEY", "")
+except Exception:
+    cle_defaut = ""
+cle_defaut = cle_defaut or os.environ.get("ANTHROPIC_API_KEY", "")
+if cle_defaut:
+    api_key = cle_defaut  # jamais renvoyée au navigateur
+else:
+    with st.sidebar:
         api_key = st.text_input("Clé API Claude", type="password", placeholder="sk-ant-...")
-    st.markdown("---")
-    st.markdown("""
-### 📖 Comment utiliser
-1. Entre ta clé API Claude (ou mets-la dans `.streamlit/secrets.toml`)
-2. Upload le Word du CR précédent
-3. Vérifie les infos du nouveau CR (pré-remplies)
-4. Saisis toutes tes notes brutes, toutes sections confondues
-5. Vérifie le tableau des points générés
-6. Génère et télécharge le nouveau CR
-    """)
 
 # ── Constantes ────────────────────────────────────────────────────────────────
 BLEU = RGBColor(0x00, 0x00, 0xFF)
@@ -344,14 +383,32 @@ def maj_cellule(doc, pid, role, texte, couleur=BLEU, ajouter=False):
 
 
 # ── Upload ────────────────────────────────────────────────────────────────────
-st.markdown("### 📂 Étape 1 — Upload du CR précédent")
-uploaded_file = st.file_uploader(
-    "Dépose le fichier Word du CR précédent (.docx)",
-    type=["docx"]
-)
+etape(1, "CR précédent")
+dernier = chantiers.dernier_cr(CID)
+doc_bytes = None
+if dernier and not st.session_state.get(f"autre_{CID}"):
+    with st.container(border=True):
+        c_info, c_btn = st.columns([4, 2], vertical_alignment="center")
+        c_info.markdown(
+            f"**CR n°{dernier['numero'] if dernier['numero'] is not None else '?'}** du {chantiers._date_fr(dernier['date_cr'])} "
+            f"· repris automatiquement pour ce chantier  \n<span style='color:#6b7690;font-size:.85rem'>{html.escape(dernier['nom_fichier'] or '')}</span>",
+            unsafe_allow_html=True)
+        if c_btn.button("Utiliser un autre fichier", key=f"autre_btn_{CID}", width="stretch"):
+            st.session_state[f"autre_{CID}"] = True
+            st.rerun()
+    doc_bytes = dernier["octets"]
+else:
+    uploaded_file = st.file_uploader(
+        "Dépose le fichier Word du dernier CR de ce chantier (.docx)" if not dernier else "Dépose un autre fichier Word (.docx)",
+        type=["docx"], key=f"up_{CID}",
+    )
+    if dernier and st.button("Reprendre le dernier CR enregistré", key=f"reprendre_{CID}"):
+        st.session_state.pop(f"autre_{CID}", None)
+        st.rerun()
+    if uploaded_file:
+        doc_bytes = uploaded_file.read()
 
-if uploaded_file:
-    doc_bytes = uploaded_file.read()
+if doc_bytes:
     doc = Document(io.BytesIO(doc_bytes))
 
     # Détecter les sections (tables ≥5 colonnes, hors DESIGNATION)
@@ -372,7 +429,7 @@ if uploaded_file:
     st.success(f"✅ {len(doc.tables)} tableaux trouvés · {len(sections)} sections détectées")
 
     # ── Infos CR ─────────────────────────────────────────────────────────────
-    st.markdown("### 📋 Étape 2 — Informations du nouveau CR")
+    etape(2, "Informations du nouveau CR")
     c1, c2, c3 = st.columns(3)
     with c1:
         num_cr = st.text_input(
@@ -395,7 +452,7 @@ if uploaded_file:
         intervenants_edites = st.data_editor(
             intervenants,
             num_rows="dynamic",
-            use_container_width=True,
+            width="stretch",
             column_config={
                 "lot": st.column_config.TextColumn("Lot / rôle", width="medium"),
                 "entreprise": st.column_config.TextColumn("Entreprise", width="large"),
@@ -419,18 +476,18 @@ if uploaded_file:
             [{"Section": p["section"], "Texte": p["texte"], "Action par": p["responsable"],
               "Pour le": p["pour_le"], "Fait le": p["fait_le"],
               "Retard": f"{n} j" if (n := retard_jours(p, date_cr)) else ""} for p in ouverts],
-            use_container_width=True,
+            width="stretch",
         )
 
     # ── Section ───────────────────────────────────────────────────────────────
-    st.markdown("### 🎯 Étape 3 — Sections du CR")
+    etape(3, "Sections du CR")
     if sections:
         st.caption("L'IA range chaque point dans la bonne section : " + " · ".join(sections))
     else:
         st.warning("⚠️ Aucune section détectée.")
 
     # ── Notes ─────────────────────────────────────────────────────────────────
-    st.markdown("### ✏️ Étape 4 — Notes brutes")
+    etape(4, "Notes brutes")
     notes = st.text_area(
         "Tes notes de réunion (toutes sections confondues) :",
         height=250,
@@ -438,7 +495,7 @@ if uploaded_file:
     )
 
     # ── Génération ────────────────────────────────────────────────────────────
-    if st.button("🤖 Générer les points CR avec l'IA", type="primary", use_container_width=True):
+    if st.button("Générer les points avec l'IA", type="primary", width="stretch"):
         if not api_key:
             st.error("⚠️ Entre ta clé API dans la barre latérale")
         elif not notes.strip():
@@ -589,7 +646,7 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
 
     # ── Résultat & export ─────────────────────────────────────────────────────
     if "points" in st.session_state:
-        st.markdown("### ✅ Étape 5 — Points générés")
+        etape(5, "Points générés")
         st.caption("Vérifie et corrige chaque point. Tu peux modifier le texte, changer la section, ou supprimer un point.")
 
         # Initialiser la liste éditable en session si besoin
@@ -650,7 +707,7 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
                 st.session_state["mises_a_jour"],
                 key="maj_editees",
                 num_rows="dynamic",
-                use_container_width=True,
+                width="stretch",
                 column_order=["section", "texte", "fait_le", "pour_le", "complement"],
                 disabled=["section", "texte"],
                 column_config={
@@ -662,8 +719,8 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
                 },
             )
 
-        st.markdown("### 📥 Étape 6 — Générer le Word")
-        if st.button("📄 Créer le nouveau CR Word", type="primary", use_container_width=True):
+        etape(6, "Générer le Word")
+        if st.button("Créer le nouveau CR Word", type="primary", width="stretch"):
             with st.spinner("Insertion dans le document..."):
                 try:
                     doc2 = Document(io.BytesIO(st.session_state["doc_bytes"]))
@@ -767,24 +824,35 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
 
                     output = io.BytesIO()
                     doc2.save(output)
-                    output.seek(0)
+                    octets = output.getvalue()
                     nom = f"CR_CHANTIER_N{num}_{dt.strftime('%d-%m-%Y')}.docx"
-                    st.download_button(
-                        f"⬇️ Télécharger {nom}",
-                        data=output,
-                        file_name=nom,
-                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        use_container_width=True
-                    )
-                    st.success(
-                        f"✅ CR généré : {nb_ajouts} nouveaux points, {nb_maj} points mis à jour, "
-                        f"{nb_retards} retards recalculés. Télécharge le fichier ci-dessus."
-                    )
+                    try:
+                        chantiers.enregistrer_cr(CID, num, dt, nom, octets)
+                        sauv = "Enregistré dans ce chantier : il sera repris automatiquement pour le prochain CR."
+                    except Exception as e:
+                        sauv = f"⚠️ Non enregistré dans le chantier ({str(e)[:150]}). Télécharge-le quand même."
+                    st.session_state["cr_genere"] = {
+                        "nom": nom, "octets": octets, "sauv": sauv,
+                        "resume": f"{nb_ajouts} nouveaux points, {nb_maj} points mis à jour, {nb_retards} retards recalculés.",
+                    }
 
                 except Exception as e:
                     st.error(f"Erreur : {e}")
                     import traceback
                     st.code(traceback.format_exc())
 
+        if "cr_genere" in st.session_state:
+            g = st.session_state["cr_genere"]
+            with st.container(border=True):
+                st.markdown(f"**CR généré** · {g['resume']}")
+                st.caption(g["sauv"])
+                st.download_button(
+                    f"Télécharger {g['nom']}", data=g["octets"], file_name=g["nom"], key="dl_cr",
+                    mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    width="stretch",
+                )
+
 else:
-    st.info("👆 Upload le fichier Word du CR précédent pour commencer")
+    st.info("Dépose le Word du dernier CR de ce chantier pour commencer. Les CR suivants seront repris automatiquement.")
+
+chantiers.supprimer_chantier_ui(chantier)

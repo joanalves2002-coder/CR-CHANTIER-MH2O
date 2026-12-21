@@ -100,7 +100,8 @@ def _domaine_autorise(email: str) -> bool:
 
 def _connexion(email: str, mdp: str):
     try:
-        res = _client().auth.sign_in_with_password({"email": email, "password": mdp})
+        client = _client()
+        res = client.auth.sign_in_with_password({"email": email, "password": mdp})
     except Exception as e:
         msg = str(e).lower()
         if "not confirmed" in msg:
@@ -110,6 +111,7 @@ def _connexion(email: str, mdp: str):
         return
     if res and res.user:
         st.session_state["utilisateur"] = res.user.email
+        st.session_state["sb"] = client  # client connecté : sert aux requêtes protégées par utilisateur
         st.rerun()
     st.error("Adresse mail ou mot de passe incorrect.")
 
@@ -135,13 +137,9 @@ def _inscription(email: str, mdp: str, mdp2: str):
 def exiger_connexion() -> str:
     """Affiche la page de connexion / création de compte et stoppe l'appli tant que
     l'utilisateur n'est pas connecté. Renvoie son adresse mail."""
-    if st.session_state.get("utilisateur"):
-        with st.sidebar:
-            st.caption(f"👤 {st.session_state['utilisateur']}")
-            if st.button("Se déconnecter"):
-                st.session_state.pop("utilisateur", None)
-                st.rerun()
+    if st.session_state.get("utilisateur") and st.session_state.get("sb") is not None:
         return st.session_state["utilisateur"]
+    st.session_state.pop("utilisateur", None)
 
     _style_page_garde()
     gauche, droite = st.columns([1.15, 1], gap="large")
