@@ -19,6 +19,10 @@ st.set_page_config(
     layout="wide"
 )
 
+# ── Connexion (adresse mail + mot de passe) ───────────────────────────────────
+from auth import exiger_connexion
+exiger_connexion()
+
 # ── Style ─────────────────────────────────────────────────────────────────────
 st.markdown("""
 <style>
