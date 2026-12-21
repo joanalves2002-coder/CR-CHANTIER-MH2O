@@ -147,7 +147,6 @@ def exiger_connexion() -> str:
     gauche, droite = st.columns([1.15, 1], gap="large")
     with gauche:
         st.markdown(
-            '<div class="pg-logo"><b>MH2O</b> &nbsp;OPC &amp; MAÎTRISE D\'ŒUVRE</div>'
             '<div class="pg-titre">Bienvenue<br>sur l\'<span>Assistant CR</span></div>'
             '<div class="pg-texte">Rédigez vos comptes rendus de chantier plus vite : '
             'notez vos observations, l\'assistant met en forme le CR. '
