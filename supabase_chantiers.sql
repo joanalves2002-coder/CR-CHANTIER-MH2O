@@ -33,3 +33,8 @@ create policy "cr_comptes_rendus : mes lignes" on public.cr_comptes_rendus
   for all to authenticated
   using (user_id = auth.uid())
   with check (user_id = auth.uid() and exists (select 1 from public.cr_chantiers c where c.id = chantier_id and c.user_id = auth.uid()));
+
+-- Droits d'accès pour les utilisateurs connectés (les règles RLS ci-dessus les limitent à leurs lignes)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.cr_chantiers to authenticated;
+grant select, insert, update, delete on public.cr_comptes_rendus to authenticated;
