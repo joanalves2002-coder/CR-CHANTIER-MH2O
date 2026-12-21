@@ -9,6 +9,7 @@ ALLOWED_EMAIL_DOMAINS = ["mh2o-group.com"]   # seules ces adresses peuvent crée
 Supabase stocke les mots de passe de façon chiffrée et envoie le mail de confirmation.
 """
 import base64
+import os
 import re
 from pathlib import Path
 
@@ -72,10 +73,16 @@ def _style_page_garde():
 
 
 def _secret(nom, defaut=None):
+    """Secret Streamlit, sinon variable d'environnement (Render, Docker…)."""
     try:
-        return st.secrets.get(nom, defaut)
+        valeur = st.secrets.get(nom)
     except Exception:
-        return defaut
+        valeur = None
+    if valeur is None:
+        valeur = os.environ.get(nom)
+        if valeur is not None and nom == "ALLOWED_EMAIL_DOMAINS":
+            valeur = [d.strip() for d in valeur.split(",") if d.strip()]  # « a.com, b.fr »
+    return defaut if valeur is None else valeur
 
 
 def _client():

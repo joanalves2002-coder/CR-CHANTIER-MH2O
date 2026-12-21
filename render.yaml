@@ -1,0 +1,22 @@
+# Déploiement Render : New > Blueprint > ce dépôt GitHub
+services:
+  - type: web
+    name: assistant-cr
+    runtime: python
+    plan: free            # passer à « starter » (7 $/mois) pour une appli toujours active
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false
+    healthCheckPath: /_stcore/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: SUPABASE_URL
+        value: https://tcqbmlxntkfkmysdvxcv.supabase.co
+      - key: SUPABASE_KEY
+        value: sb_publishable_GAMYhzK69SxGLzdjU-59lA_X5lkQGQL
+      - key: ALLOWED_EMAIL_DOMAINS
+        value: mh2o-group.com
+      - key: ANTHROPIC_API_KEY
+        sync: false       # à saisir dans Render, jamais dans GitHub
