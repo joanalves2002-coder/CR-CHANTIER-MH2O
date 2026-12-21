@@ -4,7 +4,7 @@ Secrets Streamlit nécessaires :
 
 SUPABASE_URL = "https://xxxx.supabase.co"
 SUPABASE_KEY = "clé « anon / public » du projet Supabase"
-ALLOWED_EMAIL_DOMAINS = ["mh2o.fr"]   # seules ces adresses peuvent créer un compte
+ALLOWED_EMAIL_DOMAINS = ["mh2o-group.com"]   # seules ces adresses peuvent créer un compte
 
 Supabase stocke les mots de passe de façon chiffrée et envoie le mail de confirmation.
 """
@@ -92,13 +92,13 @@ def exiger_connexion() -> str:
     onglet_co, onglet_new = st.tabs(["Connexion", "Créer un compte"])
     with onglet_co:
         with st.form("connexion"):
-            email = st.text_input("Adresse mail", placeholder="prenom.nom@mh2o.fr")
+            email = st.text_input("Adresse mail", placeholder="prenom.nom@mh2o-group.com")
             mdp = st.text_input("Mot de passe", type="password")
             if st.form_submit_button("Se connecter"):
                 _connexion(email.strip().lower(), mdp)
     with onglet_new:
         with st.form("inscription"):
-            email = st.text_input("Adresse mail professionnelle", placeholder="prenom.nom@mh2o.fr")
+            email = st.text_input("Adresse mail professionnelle", placeholder="prenom.nom@mh2o-group.com")
             mdp = st.text_input(f"Mot de passe ({MDP_MIN} caractères minimum)", type="password")
             mdp2 = st.text_input("Confirme le mot de passe", type="password")
             if st.form_submit_button("Créer mon compte"):

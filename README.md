@@ -11,7 +11,7 @@ Secrets Streamlit Cloud (Settings → Secrets) :
 ANTHROPIC_API_KEY = "sk-ant-..."
 SUPABASE_URL = "https://xxxx.supabase.co"
 SUPABASE_KEY = "clé anon/public du projet Supabase"
-ALLOWED_EMAIL_DOMAINS = ["mh2o.fr"]
+ALLOWED_EMAIL_DOMAINS = ["mh2o-group.com"]
 ```
 
 Seules les adresses dont le domaine est dans `ALLOWED_EMAIL_DOMAINS` peuvent créer un compte. Dans Supabase
