@@ -123,13 +123,19 @@ ROUGE = RGBColor(0xFF, 0x00, 0x00)
 
 def ecrire_dans_cellule(cell, texte, gras_majuscules=False, couleur=BLEU, ajouter=False):
     """Écrit en bleu (par défaut) en reprenant la police de la cellule ; entreprises (MAJUSCULES) en gras si demandé.
-    ajouter=True complète le texte existant au lieu de le remplacer."""
+    ajouter=True ajoute le texte à la ligne, sous le texte existant, au lieu de le remplacer."""
     paras = cell.paragraphs
     if ajouter:
         para = next((p for p in reversed(paras) if p.text.strip()), paras[-1])
         runs_texte = [r for r in para.runs if r.text.strip()]
         run_modele = runs_texte[-1] if runs_texte else None
-        texte = " " + texte
+        # Le complément va à la ligne : nouveau paragraphe sous le dernier, même mise en forme
+        nouveau = deepcopy(para._p)
+        for enfant in list(nouveau):
+            if enfant.tag != qn("w:pPr"):
+                nouveau.remove(enfant)
+        para._p.addnext(nouveau)
+        para = Paragraph(nouveau, para._parent)
     else:
         for para in paras[1:]:
             para._p.getparent().remove(para._p)
