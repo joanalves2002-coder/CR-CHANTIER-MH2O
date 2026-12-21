@@ -1,60 +1,85 @@
-"""Connexion par adresse mail + mot de passe.
+"""Connexion et création de compte (adresse mail + mot de passe) via Supabase Auth.
 
-Les comptes sont déclarés dans les secrets Streamlit (jamais dans le code) :
+Secrets Streamlit nécessaires :
 
-[users]
-"prenom.nom@mh2o.fr" = "pbkdf2$<sel>$<empreinte>"
+SUPABASE_URL = "https://xxxx.supabase.co"
+SUPABASE_KEY = "clé « anon / public » du projet Supabase"
+ALLOWED_EMAIL_DOMAINS = ["mh2o.fr"]   # seules ces adresses peuvent créer un compte
 
-Les mots de passe ne sont pas stockés en clair : on génère l'empreinte avec
-`python make_hash.py` (voir le README).
+Supabase stocke les mots de passe de façon chiffrée et envoie le mail de confirmation.
 """
-import hashlib
-import hmac
-import time
+import re
 
 import streamlit as st
 
-ITERATIONS = 200_000
-MAX_ESSAIS = 5
-PAUSE_SECONDES = 60
+MDP_MIN = 10
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def hacher(mot_de_passe: str, sel: str) -> str:
-    return hashlib.pbkdf2_hmac(
-        "sha256", mot_de_passe.encode(), bytes.fromhex(sel), ITERATIONS
-    ).hex()
-
-
-def creer_empreinte(mot_de_passe: str, sel: str | None = None) -> str:
-    import secrets
-
-    sel = sel or secrets.token_hex(16)
-    return f"pbkdf2${sel}${hacher(mot_de_passe, sel)}"
-
-
-def _comptes() -> dict:
+def _secret(nom, defaut=None):
     try:
-        return {k.strip().lower(): v for k, v in dict(st.secrets.get("users", {})).items()}
+        return st.secrets.get(nom, defaut)
     except Exception:
-        return {}
+        return defaut
 
 
-def _verifier(email: str, mot_de_passe: str) -> bool:
-    empreinte = _comptes().get(email.strip().lower())
-    if not empreinte:
-        # même durée de calcul si le compte n'existe pas
-        hacher(mot_de_passe, "00" * 16)
+def _client():
+    from supabase import create_client
+
+    url, cle = _secret("SUPABASE_URL"), _secret("SUPABASE_KEY")
+    if not url or not cle:
+        st.error("La connexion n'est pas configurée (SUPABASE_URL et SUPABASE_KEY manquent dans les secrets).")
+        st.stop()
+    return create_client(url, cle)
+
+
+def _domaine_autorise(email: str) -> bool:
+    domaines = _secret("ALLOWED_EMAIL_DOMAINS", [])
+    if isinstance(domaines, str):
+        domaines = [domaines]
+    domaines = [d.lower().lstrip("@") for d in domaines]
+    if not domaines:  # par défaut : personne ne peut s'inscrire seul
         return False
+    return email.split("@")[-1].lower() in domaines
+
+
+def _connexion(email: str, mdp: str):
     try:
-        _, sel, attendu = empreinte.split("$")
-    except ValueError:
-        return False
-    return hmac.compare_digest(hacher(mot_de_passe, sel), attendu)
+        res = _client().auth.sign_in_with_password({"email": email, "password": mdp})
+    except Exception as e:
+        msg = str(e).lower()
+        if "not confirmed" in msg:
+            st.error("Adresse mail non confirmée : clique sur le lien reçu par mail.")
+        else:
+            st.error("Adresse mail ou mot de passe incorrect.")
+        return
+    if res and res.user:
+        st.session_state["utilisateur"] = res.user.email
+        st.rerun()
+    st.error("Adresse mail ou mot de passe incorrect.")
+
+
+def _inscription(email: str, mdp: str, mdp2: str):
+    if not EMAIL_RE.match(email):
+        st.error("Adresse mail invalide.")
+    elif not _domaine_autorise(email):
+        st.error("Cette adresse n'est pas autorisée à créer un compte. Utilise ton adresse professionnelle MH2O.")
+    elif len(mdp) < MDP_MIN:
+        st.error(f"Le mot de passe doit faire au moins {MDP_MIN} caractères.")
+    elif mdp != mdp2:
+        st.error("Les deux mots de passe ne sont pas identiques.")
+    else:
+        try:
+            _client().auth.sign_up({"email": email, "password": mdp})
+        except Exception:
+            st.error("Création impossible (compte déjà existant ou service indisponible).")
+            return
+        st.success("Compte créé. Clique sur le lien de confirmation reçu par mail, puis connecte-toi.")
 
 
 def exiger_connexion() -> str:
-    """Affiche l'écran de connexion et stoppe l'appli tant que l'utilisateur n'est pas connecté.
-    Renvoie l'adresse mail de l'utilisateur connecté."""
+    """Affiche la page de connexion / création de compte et stoppe l'appli tant que
+    l'utilisateur n'est pas connecté. Renvoie son adresse mail."""
     if st.session_state.get("utilisateur"):
         with st.sidebar:
             st.caption(f"👤 {st.session_state['utilisateur']}")
@@ -64,31 +89,18 @@ def exiger_connexion() -> str:
         return st.session_state["utilisateur"]
 
     st.markdown("## 🏗️ Assistant CR MH2O")
-    st.caption("Connexion requise")
-
-    if not _comptes():
-        st.error("Aucun compte n'est configuré. Ajoute une section [users] dans les secrets de l'appli.")
-        st.stop()
-
-    bloque_jusqua = st.session_state.get("bloque_jusqua", 0)
-    if time.time() < bloque_jusqua:
-        st.error(f"Trop d'essais. Réessaie dans {int(bloque_jusqua - time.time())} s.")
-        st.stop()
-
-    with st.form("connexion"):
-        email = st.text_input("Adresse mail", placeholder="prenom.nom@mh2o.fr")
-        mdp = st.text_input("Mot de passe", type="password")
-        ok = st.form_submit_button("Se connecter")
-
-    if ok:
-        if _verifier(email, mdp):
-            st.session_state["utilisateur"] = email.strip().lower()
-            st.session_state["essais"] = 0
-            st.rerun()
-        else:
-            st.session_state["essais"] = st.session_state.get("essais", 0) + 1
-            if st.session_state["essais"] >= MAX_ESSAIS:
-                st.session_state["bloque_jusqua"] = time.time() + PAUSE_SECONDES
-                st.session_state["essais"] = 0
-            st.error("Adresse mail ou mot de passe incorrect.")
+    onglet_co, onglet_new = st.tabs(["Connexion", "Créer un compte"])
+    with onglet_co:
+        with st.form("connexion"):
+            email = st.text_input("Adresse mail", placeholder="prenom.nom@mh2o.fr")
+            mdp = st.text_input("Mot de passe", type="password")
+            if st.form_submit_button("Se connecter"):
+                _connexion(email.strip().lower(), mdp)
+    with onglet_new:
+        with st.form("inscription"):
+            email = st.text_input("Adresse mail professionnelle", placeholder="prenom.nom@mh2o.fr")
+            mdp = st.text_input(f"Mot de passe ({MDP_MIN} caractères minimum)", type="password")
+            mdp2 = st.text_input("Confirme le mot de passe", type="password")
+            if st.form_submit_button("Créer mon compte"):
+                _inscription(email.strip().lower(), mdp, mdp2)
     st.stop()

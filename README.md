@@ -1,17 +1,18 @@
 # Assistant-IA-pour-la-r-daction-des-CR-de-chantier-MH2O
 
-## Connexion (adresse mail + mot de passe)
+## Connexion et création de compte
 
-L'appli demande une adresse mail et un mot de passe. Les comptes sont dans les **secrets Streamlit**
-(Streamlit Cloud → l'appli → Settings → Secrets), pas dans le code :
+L'appli s'ouvre sur une page avec deux onglets : **Connexion** et **Créer un compte** (adresse mail + mot de passe).
+Les comptes sont gérés par **Supabase Auth** (mots de passe chiffrés, mail de confirmation).
+
+Secrets Streamlit Cloud (Settings → Secrets) :
 
 ```toml
 ANTHROPIC_API_KEY = "sk-ant-..."
-
-[users]
-"prenom.nom@mh2o.fr" = "pbkdf2$...$..."
+SUPABASE_URL = "https://xxxx.supabase.co"
+SUPABASE_KEY = "clé anon/public du projet Supabase"
+ALLOWED_EMAIL_DOMAINS = ["mh2o.fr"]
 ```
 
-Pour créer un compte : lancer `python make_hash.py`, saisir l'adresse et le mot de passe, puis coller la ligne
-affichée dans la section `[users]`. Pour retirer un accès, supprimer la ligne. Après 5 essais ratés, la
-connexion est bloquée 60 secondes.
+Seules les adresses dont le domaine est dans `ALLOWED_EMAIL_DOMAINS` peuvent créer un compte. Dans Supabase
+(Authentication → Providers → Email), garder « Confirm email » activé.
