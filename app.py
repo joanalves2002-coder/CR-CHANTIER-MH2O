@@ -517,25 +517,30 @@ else:
     if uploaded_file:
         doc_bytes = uploaded_file.read()
 
-if doc_bytes:
+@st.cache_data(show_spinner=False, max_entries=6)
+def analyser_cr(doc_bytes):
+    """Lecture du CR précédent, faite une seule fois par fichier (et non à chaque clic)."""
     doc = Document(io.BytesIO(doc_bytes))
-
-    # Détecter les sections (tables ≥5 colonnes, hors DESIGNATION)
     sections = {}
     for i, table in enumerate(doc.tables):
         if len(table.columns) >= 5 and len(table.rows) >= 1:
             en_tete = table.rows[0].cells[0].text.strip()
             if en_tete and len(en_tete) > 2 and "DESIGNATION" not in en_tete.upper():
-                label = f"{en_tete[:60]} (tableau {i+1})"
-                sections[label] = i
-
+                sections[f"{en_tete[:60]} (tableau {i+1})"] = i
     num_prec, heure_prec = infos_cr_precedent(doc)
-    intervenants = intervenants_du_chantier(doc)
-    apercu = apercu_sections(doc, sections)
-    ouverts = points_ouverts(doc, sections)
-    entreprises = entreprises_connues(doc, sections.values())
+    return (
+        sections, num_prec, heure_prec, intervenants_du_chantier(doc),
+        apercu_sections(doc, sections), points_ouverts(doc, sections),
+        entreprises_connues(doc, sections.values()), len(doc.tables),
+        personnes_presence(doc),
+    )
 
-    st.success(f"✅ {len(doc.tables)} tableaux trouvés · {len(sections)} sections détectées")
+
+if doc_bytes:
+    (sections, num_prec, heure_prec, intervenants, apercu, ouverts,
+     entreprises, nb_tableaux, personnes) = analyser_cr(doc_bytes)
+
+    st.success(f"✅ {nb_tableaux} tableaux trouvés · {len(sections)} sections détectées")
 
     # ── Infos CR ─────────────────────────────────────────────────────────────
     etape(2, "Informations du nouveau CR")
@@ -590,7 +595,6 @@ if doc_bytes:
 
     # ── Présence ──────────────────────────────────────────────────────────────
     etape(3, "Présence à la réunion")
-    personnes = personnes_presence(doc)
     if personnes:
         st.caption("Qui était là ? Les statuts de la dernière réunion sont repris. "
                    "Une absence ajoute 1 au compteur N du tableau de présence.")

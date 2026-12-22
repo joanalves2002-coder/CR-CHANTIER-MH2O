@@ -148,7 +148,9 @@ def interface() -> dict:
         st.markdown('<div class="espace"></div>', unsafe_allow_html=True)
         st.markdown(f'<div class="mail">{html.escape(st.session_state.get("utilisateur", ""))}</div>', unsafe_allow_html=True)
         if st.button("Se déconnecter", key="logout", width="stretch"):
-            st.session_state.clear()
+            import auth
+
+            auth.deconnexion()
             st.rerun()
 
     if courant:

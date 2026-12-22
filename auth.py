@@ -117,6 +117,8 @@ def _connexion(email: str, mdp: str):
             st.error("Adresse mail ou mot de passe incorrect.")
         return
     if res and res.user:
+        st.session_state.pop("_deco", None)
+        st.session_state.pop("_cookie_efface", None)
         st.session_state["utilisateur"] = res.user.email
         st.session_state["sb"] = client  # client connecté : sert aux requêtes protégées par utilisateur
         st.rerun()
@@ -141,12 +143,84 @@ def _inscription(email: str, mdp: str, mdp2: str):
         st.success("Compte créé. Clique sur le lien de confirmation reçu par mail, puis connecte-toi.")
 
 
+COOKIE = "cr_session"
+COOKIE_JOURS = 30
+
+
+def _lire_cookie():
+    try:
+        return st.context.cookies.get(COOKIE)
+    except Exception:
+        return None
+
+
+def _js_cookie(valeur: str, secondes: int):
+    """Écrit (ou efface avec secondes=0) le cookie de session dans le navigateur."""
+    import json
+
+    import streamlit.components.v1 as components
+
+    components.html(
+        "<script>try{const p=window.parent;"
+        f"p.document.cookie={json.dumps(COOKIE)}+'='+encodeURIComponent({json.dumps(valeur)})"
+        f"+'; path=/; max-age={secondes}; SameSite=Lax'+(p.location.protocol==='https:'?'; Secure':'');"
+        "}catch(e){}</script>",
+        height=0,
+    )
+
+
+def _restaurer_session() -> bool:
+    """Après un rechargement ou une coupure du navigateur, reconnecte via le cookie."""
+    jeton = _lire_cookie()
+    if not jeton or st.session_state.get("_deco"):
+        return False
+    try:
+        client = _client()
+        res = client.auth.refresh_session(jeton)
+    except Exception:
+        return False
+    if res and res.user and res.session:
+        st.session_state["utilisateur"] = res.user.email
+        st.session_state["sb"] = client
+        return True
+    return False
+
+
+def _synchroniser_cookie():
+    """Garde le cookie à jour (le jeton de rafraîchissement change à chaque renouvellement)."""
+    try:
+        session = st.session_state["sb"].auth.get_session()
+        jeton = session.refresh_token if session else None
+    except Exception:
+        return
+    if jeton and jeton != _lire_cookie() and st.session_state.get("_cookie_ecrit") != jeton:
+        _js_cookie(jeton, COOKIE_JOURS * 86400)
+        st.session_state["_cookie_ecrit"] = jeton
+
+
+def deconnexion():
+    """Déconnecte et efface le cookie de session."""
+    try:
+        st.session_state["sb"].auth.sign_out()
+    except Exception:
+        pass
+    st.session_state.clear()
+    st.session_state["_deco"] = True
+
+
 def exiger_connexion() -> str:
     """Affiche la page de connexion / création de compte et stoppe l'appli tant que
     l'utilisateur n'est pas connecté. Renvoie son adresse mail."""
     if st.session_state.get("utilisateur") and st.session_state.get("sb") is not None:
+        _synchroniser_cookie()
+        return st.session_state["utilisateur"]
+    if _restaurer_session():
+        _synchroniser_cookie()
         return st.session_state["utilisateur"]
     st.session_state.pop("utilisateur", None)
+    if st.session_state.get("_deco") and not st.session_state.get("_cookie_efface"):
+        _js_cookie("", 0)
+        st.session_state["_cookie_efface"] = True
 
     _style_page_garde()
     gauche, droite = st.columns([1.15, 1], gap="large")
