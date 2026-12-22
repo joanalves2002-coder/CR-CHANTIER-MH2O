@@ -921,6 +921,17 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
                             if new_text != full_text:
                                 remplacer_texte_paragraphe(para, new_text)
 
+                        # Plannings « POINTE AU jj-mm-aa » : date de la réunion du CR préparé
+                        if "POINTE AU" in txt and "PLANNING" in txt:
+                            full_text = para.text
+                            new_text = re.sub(
+                                r'(POINTE\s+AU\s+)\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}',
+                                lambda m: m.group(1) + date_cr_fmt,
+                                full_text, flags=re.IGNORECASE
+                            )
+                            if new_text != full_text:
+                                remplacer_texte_paragraphe(para, new_text)
+
                         # Mise à jour prochain RDV
                         if "PROCHAIN RDV" in txt and rdv:
                             full_text = para.text
