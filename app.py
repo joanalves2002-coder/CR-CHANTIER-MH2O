@@ -258,6 +258,49 @@ def infos_cr_precedent(doc):
     return numero, heure
 
 
+def remplacer_couverture(doc, octets, recadrer=True):
+    """Remplace la photo de couverture (première image du corps) par celle déposée.
+    La photo est convertie en JPEG léger ; le cadre d'origine est conservé (recadrage ou photo entière)."""
+    from PIL import Image, ImageOps
+    A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+    blip = next(iter(doc.element.body.iter(f"{{{A}}}blip")), None)
+    if blip is None:
+        return False
+    rid = blip.get(qn("r:embed"))
+    part = doc.part.related_parts[rid]
+    inline = blip.xpath("ancestor::wp:inline")[0]
+    cadre_w, cadre_h = (int(x) for x in (inline.find(f"{{{WP}}}extent").get("cx"), inline.find(f"{{{WP}}}extent").get("cy")))
+
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(octets))).convert("RGB")
+    if recadrer:
+        px_w = 2000  # largeur en pixels, hauteur au même rapport que le cadre
+        img = ImageOps.fit(img, (px_w, round(px_w * cadre_h / cadre_w)), method=Image.LANCZOS)
+        w_emu, h_emu = cadre_w, cadre_h
+    else:
+        k = min(cadre_w / img.width, cadre_h / img.height)
+        w_emu, h_emu = int(img.width * k), int(img.height * k)
+    img.thumbnail((2000, 2000))
+    sortie = io.BytesIO()
+    img.save(sortie, "JPEG", quality=85, optimize=True)
+    part._blob = sortie.getvalue()
+    # le fichier d'origine peut être un PNG : on garde la partie mais on passe son type en JPEG
+    if not str(part.partname).lower().endswith((".jpg", ".jpeg")):
+        from docx.opc.packuri import PackURI
+        part.partname = PackURI(re.sub(r"\.\w+$", ".jpeg", str(part.partname)))
+        part._content_type = "image/jpeg"
+
+    inline.find(f"{{{WP}}}extent").set("cx", str(w_emu))
+    inline.find(f"{{{WP}}}extent").set("cy", str(h_emu))
+    for ext in inline.iter(f"{{{A}}}ext"):
+        if ext.get("cx") and ext.get("cy"):
+            ext.set("cx", str(w_emu)); ext.set("cy", str(h_emu))
+    for sr in inline.iter(f"{{{A}}}srcRect"):
+        for k_ in ("l", "t", "r", "b"):
+            sr.attrib.pop(k_, None)
+    return True
+
+
 def formater_rdv(jour, heure):
     """Ex : MARDI 03 NOVEMBRE 2026 à 09h00"""
     return f"{JOURS_FR[jour.weekday()]} {jour.day:02d} {MOIS_FR[jour.month - 1]} {jour.year} à {heure}"
@@ -312,7 +355,7 @@ def intervenants_du_chantier(doc):
     return [{"lot": lot, "entreprise": ent} for lot, ent in lots.items()]
 
 
-STATUTS_PRESENCE = ["Présent", "Excusé", "Absent"]
+STATUTS_PRESENCE = ["Présent", "Représenté", "Excusé", "Absent"]
 
 
 def _nombre(texte):
@@ -384,7 +427,7 @@ def _poser(para, texte, couleur=BLEU):
 
 
 def appliquer_presence(doc, personnes, statuts):
-    """Écrit un X en bleu dans P, E ou A selon le statut ; une absence ajoute 1 au N."""
+    """Écrit un X en bleu dans P, E ou A selon le statut ; une absence ajoute 1 au N (cumul de CR en CR)."""
     nb = 0
     for pers, statut in zip(personnes, statuts):
         tcs = doc.tables[pers["table"]].rows[pers["ligne"]]._tr.tc_lst
@@ -396,7 +439,8 @@ def appliquer_presence(doc, personnes, statuts):
                 dernier = c.paragraphs[-1]._p
                 copie = deepcopy(dernier)
                 dernier.addnext(copie)
-        choix = {"Présent": "P", "Excusé": "E", "Absent": "A"}.get(statut, "A")
+        # Représenté : coché en P (quelqu'un était là pour l'entreprise), compteur d'absences inchangé
+        choix = {"Présent": "P", "Représenté": "P", "Excusé": "E", "Absent": "A"}.get(statut, "A")
         for lettre in ("P", "E", "A"):
             _poser(cell[lettre].paragraphs[k], "X" if lettre == choix else "")
         if choix == "A":
@@ -561,6 +605,15 @@ if doc_bytes:
             value=formater_rdv(date_cr + timedelta(days=7), heure_prec or "09h00"),
         )
 
+    with st.expander("🖼️ Photo de couverture (facultatif)"):
+        st.caption("Sans photo, la couverture du CR précédent est reprise. Fais glisser une photo ici pour la remplacer.")
+        photo_couv = st.file_uploader("Nouvelle photo de couverture", type=["jpg", "jpeg", "png", "webp"],
+                                      key=f"couv_{CID}", label_visibility="collapsed")
+        recadrer_couv = st.radio("Cadrage", ["Remplir le cadre (recadrer)", "Photo entière"], horizontal=True,
+                                 key=f"couv_mode_{CID}") == "Remplir le cadre (recadrer)"
+        if photo_couv:
+            st.image(photo_couv, width=260)
+
     with st.expander(f"👷 Qui fait quoi — {len(intervenants)} lots / intervenants lus dans le CR"):
         st.caption("Entreprise vide = pas encore désignée. Tu peux corriger ou compléter.")
         intervenants_edites = st.data_editor(
@@ -597,7 +650,8 @@ if doc_bytes:
     etape(3, "Présence à la réunion")
     if personnes:
         st.caption("Qui était là ? Les statuts de la dernière réunion sont repris. "
-                   "Une absence ajoute 1 au compteur N du tableau de présence.")
+                   "Une absence ajoute 1 au compteur N, qui se cumule d'un CR à l'autre. "
+                   "« Représenté » : coché en P, sans absence ajoutée.")
         _cle = hashlib.md5(doc_bytes).hexdigest()[:8]
         presence_editee = st.data_editor(
             [{"Entreprise": p["entreprise"] or p["lot"], "Nom": p["nom"], "Statut": p["statut"], "Absences": p["absences"]}
@@ -612,7 +666,7 @@ if doc_bytes:
             },
         )
         _n = [r["Statut"] for r in presence_editee]
-        st.caption(f"{_n.count('Présent')} présents · {_n.count('Excusé')} excusés · {_n.count('Absent')} absents")
+        st.caption(f"{_n.count('Présent')} présents · {_n.count('Représenté')} représentés · {_n.count('Excusé')} excusés · {_n.count('Absent')} absents")
     else:
         presence_editee = []
         st.info("Aucun tableau de présence trouvé dans ce CR : rien à remplir.")
@@ -662,11 +716,14 @@ RÈGLES :
 - Chaque point = une phrase courte et factuelle
 - Noms d'entreprises en MAJUSCULES (SERBOIS, BAZZI, ENEDIS, ROC...)
 - Action par : l'entreprise ou l'intervenant qui doit agir (ex : SERBOIS, MH2O)
-- Pour le : échéance au format JJ-MM-AA si les notes en donnent une (« pour le 6/11 », « avant vendredi »…), sinon vide
+- Pour le : TOUJOURS rempli, une seule de ces trois valeurs :
+  · une date JJ-MM-AA si un délai d'intervention est donné (« pour le 6/11 », « avant vendredi », « sous 8 jours »…)
+  · PA si c'est une action à faire par quelqu'un, sans délai donné
+  · PM (pour mémoire) si c'est une simple information, sans action à faire
 - Fait le : vide si l'action n'est pas entièrement terminée (« reste la façade » = pas fait) ;
   si elle est terminée, la date de réalisation au format JJ-MM-AA quand les notes la précisent (« fait le 20/10 », « fait lundi »…), sinon FAIT
 - Le texte ne contient pas le responsable entre parenthèses ; la date d'un événement (réunion, livraison, visite…) reste dans le texte,
-  « pour le » est réservé à l'échéance d'une action demandée
+  « pour le » vaut PM, PA ou la date limite de l'action demandée
 - Section : traite chaque note indépendamment, sans reprendre l'entreprise ou la section de la note précédente
   · une section « Lot … – Entreprise X » seulement si la note concerne cette entreprise ou ce corps d'état
   · une note qui ne vise pas une entreprise précise (réunion échantillons, réunion de coordination, visite, planning général…)
@@ -680,14 +737,15 @@ RÈGLES :
 - POINTS OUVERTS : si une note fait avancer ou solde un point ouvert listé plus bas, ne crée PAS de nouveau point ;
   ajoute une entrée dans « mises_a_jour » avec l'id du point (seulement pour les points clairement concernés) :
   · fait_le : FAIT, ou la date JJ-MM-AA si les notes la précisent, quand c'est terminé ; EN COURS ou EN ATT pour un simple avancement ; sinon vide (inchangé)
-  · pour_le : nouvelle échéance JJ-MM-AA si les notes en donnent une, sinon vide (inchangé)
+  · pour_le : nouvelle échéance JJ-MM-AA si les notes en donnent une, sinon vide (inchangé ; ne mets pas PM ou PA ici)
   · complement : courte phrase factuelle ajoutée à la fin du texte existant (ex : « ROC indique une livraison le 12-11-26. »), sinon vide
 
 EXEMPLES (texte → action par, pour le, fait le) :
-MH2O demande à SERBOIS de transmettre un planning actualisé pour le Bâtiment 3. → SERBOIS, 06-11-26, (vide)
-Raccordement ENEDIS prévu le 03-04-26, confirmation attendue. → MH2O, (vide), (vide)
-Retouches peinture cage d'escalier A effectuées par BAZZI. → BAZZI, (vide), FAIT
-Reprise des enduits Bâtiment 2 réalisée par SERBOIS le 20-10-26. → SERBOIS, (vide), 20-10-26
+MH2O demande à SERBOIS de transmettre un planning actualisé pour le Bâtiment 3 avant le 06-11-26. → SERBOIS, 06-11-26, (vide)
+MH2O demande à ROC de reprendre les réservations du R+2. → ROC, PA, (vide)
+Raccordement ENEDIS prévu le 03-04-26, confirmation attendue. → ENEDIS, PM, (vide)
+Retouches peinture cage d'escalier A effectuées par BAZZI. → BAZZI, PM, FAIT
+Reprise des enduits Bâtiment 2 réalisée par SERBOIS le 20-10-26. → SERBOIS, PM, 20-10-26
 
 QUI FAIT QUOI (lot / rôle → entreprise) :
 {chr(10).join("- " + (i.get("lot") or "") + " → " + ((i.get("entreprise") or "").strip() or "NON DÉSIGNÉE") for i in intervenants_edites if i.get("lot"))}
@@ -716,7 +774,7 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
                                     "section": {"type": "string", "enum": list(sections)},
                                     "texte": {"type": "string"},
                                     "responsable": {"type": "string"},
-                                    "pour_le": {"type": "string", "description": "Échéance JJ-MM-AA ou vide"},
+                                    "pour_le": {"type": "string", "description": "Date JJ-MM-AA si délai donné, PA si action sans délai, PM si simple information"},
                                     "fait_le": {"type": "string", "description": "Vide si pas terminé, date JJ-MM-AA si précisée, sinon FAIT"},
                                 },
                                 "required": ["section", "texte", "responsable", "pour_le", "fait_le"],
@@ -820,7 +878,8 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
                 )
                 pt["pour_le"] = cp.text_input(
                     "Pour le", value=pt.get("pour_le", ""), key=f"pt_pour_{j}",
-                    placeholder="JJ-MM-AA"
+                    placeholder="PM / PA / JJ-MM-AA",
+                    help="PM = simple information · PA = action à faire · ou la date limite si un délai est donné"
                 )
                 pt["fait_le"] = cf.text_input(
                     "Fait le", value=pt.get("fait_le", ""), key=f"pt_fait_{j}",
@@ -832,7 +891,7 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
             st.rerun()
 
         if st.button("➕ Ajouter un point manuellement"):
-            pts.append({"section": sections_opts[0], "texte": "", "responsable": "", "pour_le": "", "fait_le": ""})
+            pts.append({"section": sections_opts[0], "texte": "", "responsable": "", "pour_le": "PA", "fait_le": ""})
             st.rerun()
 
         points_edites = pts
@@ -852,7 +911,7 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
                     "section": st.column_config.TextColumn("Section", width="small"),
                     "texte": st.column_config.TextColumn("Point existant", width="large"),
                     "fait_le": st.column_config.TextColumn("Fait le", width="small", help="FAIT, JJ-MM-AA, EN COURS, EN ATT ou vide"),
-                    "pour_le": st.column_config.TextColumn("Nouvelle échéance", width="small"),
+                    "pour_le": st.column_config.TextColumn("Nouvelle échéance", width="small", help="Date limite JJ-MM-AA (laisser vide si inchangée)"),
                     "complement": st.column_config.TextColumn("Complément ajouté au texte", width="large"),
                 },
             )
@@ -875,6 +934,12 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
                     if repasser_noir:
                         nb_noir = repasser_en_noir(doc2)
                         st.info(f"🖤 {nb_noir} passages bleus du CR précédent repassés en noir")
+
+                    if photo_couv is not None:
+                        if remplacer_couverture(doc2, photo_couv.getvalue(), recadrer_couv):
+                            st.info("🖼️ Photo de couverture remplacée")
+                        else:
+                            st.warning("Aucune photo de couverture trouvée dans le CR : elle n'a pas été remplacée.")
 
                     nb_pres = appliquer_presence(doc2, personnes, [r["Statut"] for r in presence_editee]) if presence_editee else 0
 
@@ -964,7 +1029,7 @@ CR n° : {num_cr} — Date du jour : {JOURS_FR[date_cr.weekday()]} {date_cr.strf
                             "texte": texte,
                             "responsable": (point.get("responsable") or "").strip(),
                             "note_le": date_cr_fmt,
-                            "pour_le": (point.get("pour_le") or "").strip().replace("/", "-"),
+                            "pour_le": (lambda v: v.upper() if v.upper() in ("PM", "PA") else v)((point.get("pour_le") or "").strip().replace("/", "-")),
                             "fait_le": (point.get("fait_le") or "").strip().replace("/", "-"),
                         }
                         # Toutes les cellules copiées sont vidées, puis remplies selon leur colonne
